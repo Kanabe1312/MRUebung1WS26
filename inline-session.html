@@ -97,8 +97,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
       // XR globals.
       let xrButton = null;
+      let xrButtonNeu = null;
       let xrImmersiveRefSpace = null;
       let xrInlineRefSpace = null;
+      let arStartedNeu = false;
 
       // WebGL scene globals.
       let gl = null;
@@ -106,7 +108,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
       let scene = new Scene();
       let solarSystem = new Gltf2Node({url: 'media/gltf/space/space.gltf'});
       scene.addNode(solarSystem);
-      scene.addNode(new SkyboxNode({url: 'media/textures/milky-way-4k.png'}));
+     let skybox = new SkyboxNode({url : 'media/textures/milky-way-4k.png'});
+     scene.addNode(skybox);
 
       function initXR() {
       console.log("wir sind in initXR");
@@ -116,9 +119,21 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         });
         document.querySelector('header').appendChild(xrButton.domElement);
 
+        xrButtonNeu = new WebXRButton({ onRequestSession: onRequestSessionNeu,
+       onEndSession: onEndSession,
+        textEnterXRTitle: "START AR",
+        textXRNotFoundTitle: "AR NOT FOUND",
+        textExitXRTitle: "EXIT AR",});
+        document.querySelector('header').appendChild(xrButtonNeu.domElement);
+
         if (navigator.xr) {
           navigator.xr.isSessionSupported('immersive-vr').then((supported) => {
             xrButton.enabled = supported;
+          });
+
+          //Check Ar support
+          navigator.xr.isSessionSupported('immersive-ar').then((supported) => {
+          xrButtonNeu.enabled = supported;
           });
 
           // Start up an inline session, which should always be supported on
@@ -141,8 +156,26 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         });
       }
 
+        // AR Session
+        function onRequestSessionNeu() {
+         return navigator.xr.requestSession('immersive-ar').then((session) => {
+        xrButtonNeu.setSession(session);
+
+        session.isImmersive = true;
+        arStartedNeu = true;
+
+        onSessionStarted(session);
+        });
+      }
+
       function onSessionStarted(session) {
         session.addEventListener('end', onSessionEnded);
+
+        // AR specific
+       if (session.isImmersive && arStartedNeu) {
+       // Hide the skybox to show the real world.
+        skybox.visible = false;
+        }
 
         if (!gl) {
           gl = createWebGLContext({
@@ -188,9 +221,20 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
           // Since we're dealing with multiple sessions now we need to track
           // which XRReferenceSpace is associated with which XRSession.
           if (session.isImmersive) {
-            xrImmersiveRefSpace = refSpace;
+             xrImmersiveRefSpace = refSpace;
+
+             // AR reference space reset
+             if (arStartedNeu) {
+             xrImmersiveRefSpace.addEventListener('reset', (evt) => {
+              if (evt.transform) {
+                xrImmersiveRefSpace =
+                    xrImmersiveRefSpace.getOffsetReferenceSpace(evt.transform);
+               }
+             });
+           }
+
           } else {
-            xrInlineRefSpace = refSpace;
+           xrInlineRefSpace = refSpace;
           }
           session.requestAnimationFrame(onXRFrame);
         });
@@ -201,11 +245,23 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
       }
 
       function onSessionEnded(event) {
-        // Only reset the button when the immersive session ends.
         if (event.session.isImmersive) {
-          xrButton.setSession(null);
+
+          if (arStartedNeu) {
+             // Reset AR button
+              xrButtonNeu.setSession(null);
+
+              // Restore skybox
+              skybox.visible = true;
+
+              arStartedNeu = false;
+
+          } else {
+              // Reset VR button
+              xrButton.setSession(null);
+          }
         }
-      }
+       }
 
       // Called every time a XRSession requests that a new frame be drawn.
       function onXRFrame(t, frame) {
